@@ -1,0 +1,17 @@
+# Example custom PII rules for SpillCheck.
+# Copy to pii_rules.yaml and edit. Each rule needs:
+#   name      - the PII type reported in findings (UPPER_SNAKE_CASE)
+#   regex     - a Python regular expression
+#   severity  - low | medium | high (used for risk scoring)
+#   keywords  - optional words that, if seen within ~40 chars before a match,
+#               raise its confidence
+rules:
+  - name: EMPLOYEE_ID
+    regex: '\bEMP-\d{6}\b'
+    severity: medium
+    keywords: [employee, emp id, staff]
+
+  - name: UPI_ID
+    regex: '\b[\w.-]+@(?:okaxis|oksbi|okhdfcbank|okicici|ybl|paytm|upi)\b'
+    severity: high
+    keywords: [upi, vpa, pay]
