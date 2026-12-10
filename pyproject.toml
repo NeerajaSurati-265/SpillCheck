@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "spillcheck"
+version = "0.1.0"
+description = "Audit vector databases and LLM prompt logs for personal data (India-aware), locally."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "typer",
+    "rich",
+    "pyyaml",
+    "presidio-analyzer",
+    "spacy",
+    "chromadb",
+    "sentence-transformers",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "faker==40.69.0",  # exact pin: fixtures must be byte-identical across installs
+]
+
+[project.scripts]
+spillcheck = "spillcheck.cli:app"
+
+[tool.setuptools.packages.find]
+include = ["spillcheck*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
