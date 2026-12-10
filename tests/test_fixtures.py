@@ -143,7 +143,9 @@ def test_chroma_collection():
     if not db.exists():
         pytest.skip("chroma_db not built; run tests/fixtures/build_chroma.py")
     chromadb = pytest.importorskip("chromadb")
-    collection = chromadb.PersistentClient(path=str(db)).get_collection("support_docs")
+    # Telemetry off: chromadb phones home by default, and SpillCheck promises nothing leaves the machine.
+    settings = chromadb.config.Settings(anonymized_telemetry=False)
+    collection = chromadb.PersistentClient(path=str(db), settings=settings).get_collection("support_docs")
     assert collection.count() == 200
     got = collection.get(ids=["doc-0001"], include=["metadatas"])
     assert "source" in got["metadatas"][0]

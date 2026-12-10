@@ -18,6 +18,7 @@ import json
 from pathlib import Path
 
 import chromadb
+from chromadb.config import Settings
 from chromadb.utils.embedding_functions import SentenceTransformerEmbeddingFunction
 
 FIXTURES_DIR = Path(__file__).resolve().parent
@@ -37,7 +38,8 @@ def load_documents(path: Path = DOCUMENTS_PATH) -> list[dict]:
 def build(db_path: Path = DEFAULT_DB_PATH) -> int:
     """Build the ``support_docs`` collection at ``db_path`` and return its size."""
     documents = load_documents()
-    client = chromadb.PersistentClient(path=str(db_path))
+    # Telemetry off: chromadb phones home by default, and SpillCheck promises nothing leaves the machine.
+    client = chromadb.PersistentClient(path=str(db_path), settings=Settings(anonymized_telemetry=False))
 
     existing = {c if isinstance(c, str) else c.name for c in client.list_collections()}
     if COLLECTION_NAME in existing:
