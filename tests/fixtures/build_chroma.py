@@ -5,6 +5,8 @@ Creates (or recreates) the collection ``support_docs`` at
 sentence-transformers model ``all-MiniLM-L6-v2`` and storing ``source`` in
 the metadata. Re-running is idempotent: the collection is dropped first.
 
+Needs the ``embed`` extra: ``pip install -e ".[embed]"`` (or ``.[dev]``).
+
 Usage::
 
     python tests/fixtures/build_chroma.py
@@ -21,6 +23,8 @@ import chromadb
 from chromadb.config import Settings
 from chromadb.utils.embedding_functions import SentenceTransformerEmbeddingFunction
 
+from spillcheck.embeddings import EmbeddingsUnavailable, require_sentence_transformers
+
 FIXTURES_DIR = Path(__file__).resolve().parent
 DEFAULT_DB_PATH = FIXTURES_DIR / "chroma_db"
 DOCUMENTS_PATH = FIXTURES_DIR / "documents.jsonl"
@@ -36,7 +40,11 @@ def load_documents(path: Path = DOCUMENTS_PATH) -> list[dict]:
 
 
 def build(db_path: Path = DEFAULT_DB_PATH) -> int:
-    """Build the ``support_docs`` collection at ``db_path`` and return its size."""
+    """Build the ``support_docs`` collection at ``db_path`` and return its size.
+
+    Raises ``EmbeddingsUnavailable`` if the ``embed`` extra isn't installed.
+    """
+    require_sentence_transformers()
     documents = load_documents()
     # Telemetry off: chromadb phones home by default, and SpillCheck promises nothing leaves the machine.
     client = chromadb.PersistentClient(path=str(db_path), settings=Settings(anonymized_telemetry=False))
@@ -66,5 +74,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Build the support_docs Chroma fixture.")
     parser.add_argument("--path", type=Path, default=DEFAULT_DB_PATH, help="Chroma persist directory")
     args = parser.parse_args()
-    count = build(args.path)
+    try:
+        count = build(args.path)
+    except EmbeddingsUnavailable as exc:
+        raise SystemExit(f"Error: {exc}") from None
     print(f"Collection '{COLLECTION_NAME}' at {args.path} now has {count} documents.")

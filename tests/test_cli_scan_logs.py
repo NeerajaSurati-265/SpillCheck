@@ -42,7 +42,7 @@ def _metric(output: str, name: str) -> int:
 @pytest.fixture(scope="module")
 def scan_output():
     result = runner.invoke(app, ["scan-logs", str(FIXTURES / "prompts.jsonl")])
-    assert result.exit_code == 0, result.output
+    assert result.exit_code == 1, result.output  # fixtures hold High-risk PII; default --fail-on high
     return result.output
 
 
@@ -86,7 +86,7 @@ def test_no_raw_pii_in_output(scan_output):
 def test_langsmith_fixture_via_cli():
     args = ["scan-logs", str(FIXTURES / "langsmith_export.json"), "--format", "langsmith", "--no-ner"]
     result = runner.invoke(app, args)
-    assert result.exit_code == 0, result.output
+    assert result.exit_code == 1, result.output  # template Aadhaar is High risk
     assert _metric(result.output, "records scanned") == 6
     counts = _origin_counts(result.output)
     assert counts[("template", "AADHAAR")] == 3

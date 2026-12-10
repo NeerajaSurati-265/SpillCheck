@@ -34,7 +34,7 @@ def _summary_counts(output: str) -> Counter:
 @pytest.fixture(scope="module")
 def scan_output(chroma_fixture_path):
     result = runner.invoke(app, ["scan-db", "chroma", "--path", str(chroma_fixture_path)])
-    assert result.exit_code == 0, result.output
+    assert result.exit_code == 1, result.output  # fixtures hold High-risk PII; default --fail-on high
     return result.output
 
 
@@ -68,13 +68,13 @@ def test_no_raw_secrets_in_output(scan_output):
 
 
 def test_findings_table_is_masked(scan_output):
-    assert "Findings (top 50 by confidence)" in scan_output
+    assert "Findings (top 50 by risk)" in scan_output
     assert "XXXX XXXX" in scan_output
 
 
 def test_batch_size_does_not_change_counts(chroma_fixture_path, scan_output):
     result = runner.invoke(app, ["scan-db", "chroma", "--path", str(chroma_fixture_path), "--batch-size", "7"])
-    assert result.exit_code == 0
+    assert result.exit_code == 1
     assert _summary_counts(result.output) == _summary_counts(scan_output)
 
 
@@ -88,7 +88,7 @@ def test_bad_path_is_friendly(tmp_path):
 
 def test_no_ner_flag_skips_names(chroma_fixture_path, scan_output):
     result = runner.invoke(app, ["scan-db", "chroma", "--path", str(chroma_fixture_path), "--no-ner"])
-    assert result.exit_code == 0, result.output
+    assert result.exit_code == 1, result.output
     counts = _summary_counts(result.output)
     full = _summary_counts(scan_output)
     for pii_type in NER_TYPES:
