@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install [dev] (includes [embed]; CPU-only torch keeps it small)
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[dev]"
+
+      - name: Download spaCy model
+        run: python -m spacy download en_core_web_sm
+
+      - name: Generate fixtures (and check they are byte-identical to the committed ones)
+        run: |
+          python tests/fixtures/generate.py
+          git diff --exit-code tests/fixtures/
+          python tests/fixtures/build_chroma.py
+
+      - name: Run tests
+        run: pytest -v
+
+      - name: Scan the fixture DB (demo run; fixtures contain PII on purpose)
+        run: spillcheck scan-db chroma --path tests/fixtures/chroma_db --report md,json --fail-on none
+
+      - name: Upload scan reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: spillcheck-reports
+          path: spillcheck-reports/

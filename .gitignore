@@ -1,5 +1,21 @@
-.venv/
+# Python
 __pycache__/
+*.py[cod]
 *.egg-info/
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Tooling
 .pytest_cache/
+
+# SpillCheck output (reports never contain raw PII, but they are per-run artifacts)
+spillcheck-reports/
+
+# Generated Chroma fixture DB (rebuild with: python tests/fixtures/build_chroma.py)
 tests/fixtures/chroma_db/
+.env
