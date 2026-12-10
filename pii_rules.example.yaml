@@ -5,13 +5,17 @@
 #   severity  - low | medium | high (used for risk scoring)
 #   keywords  - optional words that, if seen within ~40 chars before a match,
 #               raise its confidence
+#   fix       - optional suggested fix: remove | mask | pseudonymise | generalise | keep
+#               (default: mask)
 rules:
   - name: EMPLOYEE_ID
     regex: '\bEMP-\d{6}\b'
     severity: medium
     keywords: [employee, emp id, staff]
+    fix: mask
 
   - name: UPI_ID
     regex: '\b[\w.-]+@(?:okaxis|oksbi|okhdfcbank|okicici|ybl|paytm|upi)\b'
     severity: high
     keywords: [upi, vpa, pay]
+    fix: remove

@@ -49,6 +49,9 @@ SPECIFICITY = {
 }
 CUSTOM_RANK = 6
 
+# Fix actions a custom rule may pick with ``fix:`` in pii_rules.yaml (see spillcheck/fixes/suggest.py).
+FIX_ACTIONS = ("remove", "mask", "pseudonymise", "generalise", "keep")
+
 # ---------------------------------------------------------------------------
 # Context keywords
 # ---------------------------------------------------------------------------
@@ -79,6 +82,7 @@ class CustomRule:
     regex: re.Pattern[str]
     severity: str = "medium"
     keywords: list[str] = field(default_factory=list)
+    fix: str = "mask"  # suggested fix action (see spillcheck/fixes/suggest.py)
 
     def detect(self, text: str) -> list[Finding]:
         return [
@@ -103,11 +107,15 @@ def load_rules(path: str | Path = "pii_rules.yaml") -> list[CustomRule]:
         severity = str(entry.get("severity", "medium")).lower()
         if severity not in ("low", "medium", "high"):
             raise ValueError(f"Custom rule '{name}': severity must be low, medium or high, got '{severity}'")
+        fix = str(entry.get("fix", "mask")).lower()
+        if fix not in FIX_ACTIONS:
+            raise ValueError(f"Custom rule '{name}': fix must be one of {', '.join(FIX_ACTIONS)}, got '{fix}'")
         rules.append(
             CustomRule(
                 name=name,
                 regex=pattern,
                 severity=severity,
+                fix=fix,
                 keywords=[k.lower() for k in entry.get("keywords", [])],
             )
         )
