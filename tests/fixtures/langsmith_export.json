@@ -1,0 +1,71 @@
+[
+  {
+    "id": "run-0001",
+    "name": "ChatOpenAI",
+    "run_type": "llm",
+    "start_time": "2024-06-10T09:00:00Z",
+    "extra": {"invocation_params": {"model": "gpt-4o-mini"}},
+    "inputs": {
+      "messages": [
+        {"role": "system", "content": "You are a KYC helpdesk assistant. Customer profile: name=Chatresh Doshi, aadhaar=4099 9347 6876, email=chatresh.doshi36@rediffmail.com."},
+        {"role": "user", "content": "Is my KYC complete?"}
+      ]
+    }
+  },
+  {
+    "id": "run-0002",
+    "name": "ChatOpenAI",
+    "run_type": "llm",
+    "start_time": "2024-06-10T09:05:00Z",
+    "extra": {"metadata": {"ls_model_name": "gpt-4o"}},
+    "inputs": {
+      "messages": [[
+        {"lc": 1, "type": "constructor", "id": ["langchain", "schema", "messages", "SystemMessage"],
+         "kwargs": {"content": "You are a KYC helpdesk assistant. Customer profile: name=Frederick Kothari, aadhaar=7932 1334 8036, email=frederick.kothari50@outlook.com."}},
+        {"lc": 1, "type": "constructor", "id": ["langchain", "schema", "messages", "HumanMessage"],
+         "kwargs": {"content": "Please call me back on +919220863536.", "type": "human"}}
+      ]]
+    }
+  },
+  {
+    "id": "run-0003",
+    "name": "ChatOpenAI",
+    "run_type": "llm",
+    "start_time": "2024-06-10T09:10:00Z",
+    "extra": {"invocation_params": {"model": "gpt-4o-mini"}},
+    "inputs": {
+      "messages": [
+        {"type": "system", "data": {"content": "You are a KYC helpdesk assistant. Customer profile: name=Nilima Nath, aadhaar=4890 2330 3073, email=nilima.nath47@yahoo.co.in."}},
+        {"type": "human", "data": {"content": "Which email do you have on file for me?"}},
+        {"type": "ai", "data": {"content": "We have nilima.nath47@yahoo.co.in on file."}}
+      ]
+    }
+  },
+  {
+    "id": "run-0004",
+    "name": "OpenAI",
+    "run_type": "llm",
+    "start_time": "2024-06-10T09:15:00Z",
+    "inputs": {"prompt": "Summarise this ticket: customer says the delivery was late again."}
+  },
+  {
+    "id": "run-0005",
+    "name": "OpenAI",
+    "run_type": "llm",
+    "start_time": "2024-06-10T09:20:00Z",
+    "inputs": {"prompts": ["Classify the sentiment: 'Great service, thank you!'"]}
+  },
+  {
+    "id": "run-0006",
+    "name": "ChatOpenAI",
+    "run_type": "llm",
+    "start_time": "2024-06-10T09:25:00Z",
+    "extra": {"invocation_params": {"model": "gpt-4o-mini"}},
+    "inputs": {
+      "messages": [
+        {"role": "system", "content": "You are a helpful support assistant for ShopKart. Answer politely and concisely."},
+        {"role": "user", "content": "What is the refund policy?"}
+      ]
+    }
+  }
+]
