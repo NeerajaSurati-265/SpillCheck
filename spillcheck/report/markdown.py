@@ -64,6 +64,7 @@ def to_markdown(report: dict) -> str:
     if report["report_type"] == "scan-logs":
         lines += _logs_sections(report)
 
+    show_fix = "suggestions" in report  # left out with --no-suggestions
     lines += ["## Findings", ""]
     if not report["findings"]:
         lines.append("No personal data found.")
@@ -77,10 +78,12 @@ def to_markdown(report: dict) -> str:
                 _cell(f["collection"]),
                 _cell(f["chunk_id"]),
                 _cell(f["field"]),
+                *_fix_cells(f, show_fix),
             ]
             for f in report["findings"]
         ]
-        lines += _table(["Risk", "Type", "Value (masked)", "Confidence", "Collection", "Chunk id", "Field"], rows)
+        headers = ["Risk", "Type", "Value (masked)", "Confidence", "Collection", "Chunk id", "Field"]
+        lines += _table(headers + (["Suggested fix", "Example"] if show_fix else []), rows)
     else:
         rows = [
             [
@@ -92,13 +95,40 @@ def to_markdown(report: dict) -> str:
                 f["message_index"],
                 f["origin"],
                 _cell(f["snippet"]),
+                *_fix_cells(f, show_fix),
             ]
             for f in report["findings"]
         ]
-        lines += _table(
-            ["Risk", "Type", "Value (masked)", "Confidence", "Record", "Msg", "Origin", "Template snippet"], rows
-        )
+        headers = ["Risk", "Type", "Value (masked)", "Confidence", "Record", "Msg", "Origin", "Template snippet"]
+        lines += _table(headers + (["Suggested fix", "Example"] if show_fix else []), rows)
+    if show_fix:
+        lines += [""] + _how_to_fix_section(report["suggestions"])
     return "\n".join(lines) + "\n"
+
+
+def _fix_cells(finding: dict, show_fix: bool) -> list[str]:
+    """The "Suggested fix" and "Example" cells of one finding row (none with --no-suggestions)."""
+    if not show_fix:
+        return []
+    s = finding["suggestion"]
+    return [s["action"], _cell(s["example"])]
+
+
+def _how_to_fix_section(suggestions: dict) -> list[str]:
+    """Grouped actions, template fixes and scan-level advice. Suggestions only; nothing is changed."""
+    lines = ["## How to fix", "", "Suggestions only: SpillCheck has not changed any data.", ""]
+    rows = [[g["action"], g["count"], ", ".join(g["types"]), g["reason"]] for g in suggestions["by_action"]]
+    lines += _table(["Action", "Count", "Types", "Why"], rows) + [""]
+    if suggestions["template_fixes"]:
+        lines += ["### Template fixes", ""]
+        lines += [
+            f"- {_cell(t['snippet'])} ({t['records_affected']} records): {t['fix']}"
+            for t in suggestions["template_fixes"]
+        ]
+        lines.append("")
+    if suggestions["scan_level"]:
+        lines += ["### Ingestion", ""] + [f"- {line}" for line in suggestions["scan_level"]] + [""]
+    return lines
 
 
 def _logs_sections(report: dict) -> list[str]:

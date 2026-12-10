@@ -12,18 +12,31 @@ Report shape (both commands)::
       "metadata": {"command", "target", "started_at", "duration_seconds", "flags"},
       "summary":  {... counts ..., "findings": N, "by_risk": {"High": n, "Medium": n, "Low": n}},
       "risk_by_type": {"AADHAAR": {"High": n, "Medium": n, "Low": n}, ...},
-      "findings": [{... location ..., "type", "value_masked", "confidence", "risk"}, ...],
+      "findings": [{... location ..., "type", "value_masked", "confidence", "risk",
+                    "suggestion": {"action", "reason", "example"}}, ...],
+      "suggestions": {"by_action": [...], "template_fixes": [...], "scan_level": [...]},
     }
 
 ``scan-logs`` reports also have ``summary.by_origin`` and ``template_leaks``.
+With ``--no-suggestions`` the per-finding ``suggestion`` and the top-level
+``suggestions`` are left out.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 
 from spillcheck import __version__
+from spillcheck.fixes.suggest import (
+    Pseudonymiser,
+    SuggestContext,
+    ingestion_advice,
+    suggest,
+    summarise,
+    template_fix,
+)
 from spillcheck.logs.scan import LogScanResult
 from spillcheck.report.masking import mask
 from spillcheck.scan import ScanResult
@@ -42,6 +55,8 @@ class ScanContext:
     llm: str = "external"
     flags: dict = field(default_factory=dict)  # every CLI option, for the metadata block
     custom_severities: dict[str, str] = field(default_factory=dict)
+    custom_fix_actions: dict[str, str] = field(default_factory=dict)
+    suggestions: bool = True  # False with --no-suggestions
     started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
 
@@ -52,7 +67,7 @@ def _metadata(ctx: ScanContext) -> dict:
         "target": ctx.target,
         "started_at": ctx.started_at.isoformat(timespec="seconds"),
         "duration_seconds": round((finished - ctx.started_at).total_seconds(), 1),
-        "flags": {"exposure": ctx.exposure, "llm": ctx.llm, **ctx.flags},
+        "flags": {"exposure": ctx.exposure, "llm": ctx.llm, "suggestions": ctx.suggestions, **ctx.flags},
     }
 
 
@@ -91,8 +106,14 @@ def _base(report_type: str, ctx: ScanContext, summary: dict, findings: list[dict
 def build_db_report(result: ScanResult, ctx: ScanContext) -> dict:
     """Report for ``scan-db``: one finding per (chunk, field, span)."""
     findings = []
+    pseudonyms = Pseudonymiser()  # one per report: same name -> same PERSON_n across chunks
     for cf in result.findings:
         f = cf.finding
+        context = SuggestContext(
+            f"{cf.collection}/{cf.chunk_id}/{cf.field}",
+            custom_actions=ctx.custom_fix_actions,
+            pseudonyms=pseudonyms,
+        )
         findings.append(
             {
                 "collection": cf.collection,
@@ -103,6 +124,7 @@ def build_db_report(result: ScanResult, ctx: ScanContext) -> dict:
                 "confidence": f.confidence,
                 "detector": f.detector,
                 "risk": risk_level(f.type, ctx.exposure, ctx.llm, custom_severities=ctx.custom_severities),
+                **_suggestion_field(f, context, ctx),
             }
         )
 
@@ -120,14 +142,28 @@ def build_db_report(result: ScanResult, ctx: ScanContext) -> dict:
         "chunks_with_pii": sum(c["chunks_with_pii"] for c in collections),
         "collections": collections,
     }
-    return _base("scan-db", ctx, summary, findings)
+    report = _base("scan-db", ctx, summary, findings)
+    if ctx.suggestions:
+        advice = [
+            ingestion_advice(c["name"], c["chunks_with_pii"], c["chunks_scanned"], "chunks") for c in collections
+        ]
+        report["suggestions"] = _suggestions_section(report, advice)
+    return report
 
 
 def build_logs_report(result: LogScanResult, ctx: ScanContext) -> dict:
     """Report for ``scan-logs``: findings carry their origin; template PII is bumped one level."""
     findings = []
+    pseudonyms = Pseudonymiser()
     for lf in result.findings:
         f = lf.finding
+        context = SuggestContext(
+            f"{lf.record_id}/messages[{lf.message_index}]",
+            origin=lf.origin,
+            snippet=lf.snippet,
+            custom_actions=ctx.custom_fix_actions,
+            pseudonyms=pseudonyms,
+        )
         findings.append(
             {
                 "record_id": lf.record_id,
@@ -146,6 +182,7 @@ def build_logs_report(result: LogScanResult, ctx: ScanContext) -> dict:
                     template=lf.origin == "template",
                     custom_severities=ctx.custom_severities,
                 ),
+                **_suggestion_field(f, context, ctx),
             }
         )
 
@@ -168,7 +205,37 @@ def build_logs_report(result: LogScanResult, ctx: ScanContext) -> dict:
         }
         for leak in result.template_leaks
     ]
+    if ctx.suggestions:
+        name = Path(ctx.target).name
+        advice = [ingestion_advice(name, result.records_with_pii, result.records_scanned, "records")]
+        report["suggestions"] = _suggestions_section(report, advice)
     return report
+
+
+def _suggestion_field(finding, context: SuggestContext, ctx: ScanContext) -> dict:
+    """{"suggestion": {...}} for one finding, or {} with --no-suggestions."""
+    if not ctx.suggestions:
+        return {}
+    s = suggest(finding, context)
+    return {"suggestion": {"action": s.action, "reason": s.reason, "example": s.example}}
+
+
+def _suggestions_section(report: dict, advice: list[str | None]) -> dict:
+    """Top-level "How to fix": actions with counts, one fix per template slot, scan-level advice."""
+    template_fixes = [
+        {
+            "snippet": leak["snippet"],
+            "pii_type": leak["pii_type"],
+            "records_affected": leak["records_affected"],
+            "fix": template_fix(leak["snippet"], leak["pii_type"]),
+        }
+        for leak in report.get("template_leaks", [])
+    ]
+    return {
+        "by_action": summarise(report["findings"]),
+        "template_fixes": template_fixes,
+        "scan_level": [line for line in advice if line],
+    }
 
 
 def highest_risk(report: dict) -> str | None:

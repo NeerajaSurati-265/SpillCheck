@@ -9,7 +9,8 @@ from rich.console import Console
 from rich.table import Table
 
 TOP_FINDINGS = 50
-# Below this terminal width the findings table drops the Conf column so rows stay on one line.
+# Below this terminal width the findings table drops the Conf and Fix columns so rows stay on one
+# line (the "How to fix" table below it still lists every action).
 NARROW_WIDTH = 100
 
 RISK_STYLE = {"High": "bold red", "Medium": "yellow", "Low": "green"}
@@ -32,6 +33,7 @@ def print_db_report(report: dict, console: Console) -> None:
         console,
         columns=[("Collection", "collection", False), ("Chunk id", "chunk_id", True), ("Field", "field", False)],
     )
+    _print_how_to_fix(report, console)
     _print_verdict(report, console)
 
 
@@ -45,6 +47,7 @@ def print_logs_report(report: dict, console: Console) -> None:
         console,
         columns=[("Record", "record_id", True), ("Msg", "message_index", False), ("Origin", "origin", False)],
     )
+    _print_how_to_fix(report, console)
     _print_verdict(report, console)
 
 
@@ -134,8 +137,8 @@ def _print_findings(report: dict, console: Console, columns: list[tuple[str, str
 
     ``columns`` are the location columns: (header, report key, no_wrap). IDs,
     types and masked values never wrap, so each one stays readable and
-    copy-pasteable; on terminals narrower than NARROW_WIDTH the Conf column
-    is dropped to make room.
+    copy-pasteable; on terminals narrower than NARROW_WIDTH the Conf and Fix
+    columns are dropped to make room.
     """
     findings = report["findings"]
     if not findings:
@@ -143,6 +146,7 @@ def _print_findings(report: dict, console: Console, columns: list[tuple[str, str
         return
 
     show_confidence = console.width >= NARROW_WIDTH
+    show_fix = show_confidence and "suggestions" in report  # also left out with --no-suggestions
     top = findings[:TOP_FINDINGS]
     table = Table(title=f"Findings (top {len(top)} by risk)")
     for header, _, no_wrap in columns:
@@ -151,17 +155,48 @@ def _print_findings(report: dict, console: Console, columns: list[tuple[str, str
     table.add_column("Value (masked)", no_wrap=True)
     if show_confidence:
         table.add_column("Conf", justify="right")
-    table.add_column("Risk")
+    table.add_column("Risk", no_wrap=True)
+    if show_fix:
+        table.add_column("Fix", no_wrap=True)
 
     for f in top:
         cells = [str(f[key]) for _, key, _ in columns] + [f["type"], f["value_masked"]]
         if show_confidence:
             cells.append(f"{f['confidence']:.2f}")
-        table.add_row(*cells, risk_cell(f["risk"]))
+        cells.append(risk_cell(f["risk"]))
+        if show_fix:
+            cells.append(f["suggestion"]["action"])
+        table.add_row(*cells)
     console.print(table)
 
     if len(findings) > TOP_FINDINGS:
         console.print(f"Showing {TOP_FINDINGS} of {len(findings)} findings (full list in --report md,json).")
+
+
+def _print_how_to_fix(report: dict, console: Console) -> None:
+    """Grouped fixes: one row per action (with counts), then template slots, then scan-level advice."""
+    suggestions = report.get("suggestions")
+    if not suggestions or not report["findings"]:
+        return
+
+    table = Table(title="How to fix (suggestions only; nothing was changed)")
+    table.add_column("Action", style="cyan", no_wrap=True)
+    table.add_column("Count", justify="right")
+    table.add_column("Types")
+    table.add_column("Why")
+    for g in suggestions["by_action"]:
+        table.add_row(g["action"], str(g["count"]), ", ".join(g["types"]), g["reason"])
+    console.print(table)
+
+    if suggestions["template_fixes"]:
+        console.print(
+            "[bold]Template fixes:[/] drop each slot from the system prompt; "
+            "look data up server-side by customer ID."
+        )
+        for t in suggestions["template_fixes"]:
+            console.print(f"  - {t['snippet']}  ({t['records_affected']} records)", markup=False, highlight=False)
+    for line in suggestions["scan_level"]:
+        console.print(f"[bold yellow]Ingestion:[/] {line}", highlight=False)
 
 
 def _print_verdict(report: dict, console: Console) -> None:

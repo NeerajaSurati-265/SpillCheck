@@ -28,9 +28,9 @@ def log(tmp_path):
     return path
 
 
-def _findings_table(columns: int, log) -> str:
+def _findings_table(columns: int, log, *flags) -> str:
     result = CliRunner(env={"COLUMNS": str(columns)}).invoke(
-        app, ["scan-logs", str(log), "--no-ner", "--fail-on", "none"]
+        app, ["scan-logs", str(log), "--no-ner", "--fail-on", "none", *flags]
     )
     assert result.exit_code == 0, result.output
     return result.output[result.output.index("Findings (top") :]
@@ -53,3 +53,23 @@ def test_conf_column_dropped_below_100_columns(log):
     table = _findings_table(99, log)
     assert "Conf" not in table
     assert "Risk" in table
+
+
+def test_fix_column_and_how_to_fix(log):
+    output = _findings_table(100, log)
+    assert "┃ Fix" in output
+    assert re.search(r"│ AADHAAR\s*│.*│ remove\s*│", output)
+    assert re.search(r"│ EMAIL\s*│.*│ mask\s*│", output)
+    assert "How to fix" in output
+
+
+def test_no_suggestions_hides_fix_column(log):
+    output = _findings_table(100, log, "--no-suggestions")
+    assert "┃ Fix" not in output
+    assert "How to fix" not in output
+
+
+def test_fix_column_dropped_below_100_columns(log):
+    output = _findings_table(99, log)
+    assert "┃ Fix" not in output
+    assert "How to fix" in output  # the grouped actions are still shown

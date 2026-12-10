@@ -72,6 +72,9 @@ FailOnOpt = Annotated[
 RulesOpt = Annotated[
     Optional[Path], typer.Option("--rules", help="Custom PII rules YAML (see pii_rules.example.yaml).")
 ]
+NoSuggestionsOpt = Annotated[
+    bool, typer.Option("--no-suggestions", help="Hide fix suggestions (compact output and reports).")
+]
 NoNerOpt = Annotated[
     bool, typer.Option("--no-ner", help="Skip name/address detection (NER). Much faster; regex + checksums only.")
 ]
@@ -156,6 +159,7 @@ def scan_db_chroma(
     out: OutOpt = DEFAULT_OUT_DIR,
     fail_on: FailOnOpt = FailOn.high,
     rules: RulesOpt = None,
+    no_suggestions: NoSuggestionsOpt = False,
 ) -> None:
     """Scan the stored text and metadata of a Chroma database."""
     formats, custom_rules = _prepare(report, rules)
@@ -166,6 +170,8 @@ def scan_db_chroma(
         llm=llm.value,
         flags={"collection": collection, "ner": not no_ner, "rules": str(rules) if rules else None},
         custom_severities={r.name: r.severity for r in custom_rules},
+        custom_fix_actions={r.name: r.fix for r in custom_rules},
+        suggestions=not no_suggestions,
     )
     try:
         connector = ChromaConnector(path, collection)
@@ -201,6 +207,7 @@ def scan_logs(
     out: OutOpt = DEFAULT_OUT_DIR,
     fail_on: FailOnOpt = FailOn.high,
     rules: RulesOpt = None,
+    no_suggestions: NoSuggestionsOpt = False,
 ) -> None:
     """Scan LLM prompt logs; split PII typed by users from PII injected by the app's template."""
     formats, custom_rules = _prepare(report, rules)
@@ -211,6 +218,8 @@ def scan_logs(
         llm=llm.value,
         flags={"format": fmt, "ner": not no_ner, "min_records": min_records, "rules": str(rules) if rules else None},
         custom_severities={r.name: r.severity for r in custom_rules},
+        custom_fix_actions={r.name: r.fix for r in custom_rules},
+        suggestions=not no_suggestions,
     )
     try:
         records = list(read_logs(path, fmt))  # read all first: the cross-record rule needs every record

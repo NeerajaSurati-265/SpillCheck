@@ -129,6 +129,7 @@ Runs detection on the fixtures and prints precision / recall / F1 per PII type a
 | `--fail-on` | `high`, `medium`, `none` | `high` | Exit 1 if any finding is at/above this risk |
 | `--rules` | YAML file | none | Custom PII types (see `pii_rules.example.yaml`) |
 | `--no-ner` | flag | off | Skip names/addresses; much faster |
+| `--no-suggestions` | flag | off | Hide fix suggestions (compact terminal output and reports) |
 
 ## Sample output
 
@@ -146,23 +147,78 @@ All values are masked. From `spillcheck scan-logs tests/fixtures/prompts.jsonl`:
 │ IFSC={IFSC}                     │ IFSC     │                4 │ KKBK0XXXXXX      │
 │ PAN={PAN}                       │ PAN      │                4 │ XXXXXX691K       │
 └─────────────────────────────────┴──────────┴──────────────────┴──────────────────┘
-                           Findings (top 50 by risk)
-┏━━━━━━━━━━┳━━━━━┳━━━━━━━━━━┳━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━┳━━━━━━┳━━━━━━┓
-┃ Record   ┃ Msg ┃ Origin   ┃ Type        ┃ Value (masked)      ┃ Conf ┃ Risk ┃
-┡━━━━━━━━━━╇━━━━━╇━━━━━━━━━━╇━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━╇━━━━━━╇━━━━━━┩
-│ req-0014 │ 0   │ template │ AADHAAR     │ XXXX XXXX 6876      │ 1.00 │ High │
-│ req-0014 │ 0   │ template │ EMAIL       │ c***@rediffmail.com │ 1.00 │ High │
-│ req-0028 │ 1   │ user     │ AADHAAR     │ XXXX XXXX 1622      │ 1.00 │ High │
-│ req-0021 │ 0   │ template │ PAN         │ XXXXXX691K          │ 0.95 │ High │
-│ req-0008 │ 1   │ user     │ CREDIT_CARD │ XXXX XXXX XXXX 7563 │ 0.90 │ High │
+                                  Findings (top 50 by risk)
+┏━━━━━━━━━━┳━━━━━┳━━━━━━━━━━┳━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━┳━━━━━━┳━━━━━━┳━━━━━━━━━━━━━━┓
+┃ Record   ┃ Msg ┃ Origin   ┃ Type        ┃ Value (masked)      ┃ Conf ┃ Risk ┃ Fix          ┃
+┡━━━━━━━━━━╇━━━━━╇━━━━━━━━━━╇━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━╇━━━━━━╇━━━━━━╇━━━━━━━━━━━━━━┩
+│ req-0014 │ 0   │ template │ AADHAAR     │ XXXX XXXX 6876      │ 1.00 │ High │ fix template │
+│ req-0014 │ 1   │ user     │ EMAIL       │ c***@rediffmail.com │ 1.00 │ High │ mask         │
+│ req-0028 │ 1   │ user     │ AADHAAR     │ XXXX XXXX 1622      │ 1.00 │ High │ remove       │
+│ req-0021 │ 0   │ template │ PAN         │ XXXXXX691K          │ 0.95 │ High │ fix template │
+│ req-0008 │ 1   │ user     │ CREDIT_CARD │ XXXX XXXX XXXX 7563 │ 0.90 │ High │ remove       │
   ...
 Risk totals: High: 132  Medium: 4  Low: 0
 High-risk findings present (--fail-on high): exit code 1.
 ```
 
-The findings table fits a 100-column terminal; on narrower terminals the Conf column is dropped
-(it is always in the reports). Masking rule: show at most the last 4 characters of the identifying part, plus non-identifying
+The findings table fits a 100-column terminal; on narrower terminals the Conf and Fix columns are
+dropped (both are always in the reports, and "How to fix" still lists every action). Masking rule: show at most the last 4 characters of the identifying part, plus non-identifying
 context (email domain, IFSC bank code). Enough to recognise *which* record, not enough to use it.
+
+## Fix suggestions
+
+Every finding gets a rule-based suggestion (deterministic, no LLM). **Nothing is changed:** applying
+fixes is the job of the upcoming `fix` command.
+
+| Type | Action | Why | Example |
+|---|---|---|---|
+| Aadhaar, PAN, card | **remove** | These IDs never need to be in a vector DB or prompt | `XXXX XXXX 0124 → [AADHAAR_REMOVED]` |
+| Phone, email | **mask** | Keeps the chunk useful for retrieval | `XXXXXX3536 → keep masked as shown` |
+| Person name | **pseudonymise** | A stable `PERSON_1` per person, so answers still read naturally | `R*** S*** → PERSON_1` |
+| Address | **generalise** | City/state is useful; street and PIN code locate a house | `6*** → [CITY, STATE]` |
+| IFSC | **keep or mask** | Low risk: a bank branch code, not a person | |
+| Custom type | `fix:` from your rules YAML (default **mask**) | | |
+| PII injected by the prompt template | **fix template** | One code change fixes every request | names the slot, e.g. `phone=` |
+
+On top of the per-finding suggestions, each scan adds **ingestion advice** when more than 10% of a
+collection's chunks (or of the log's records) contain PII: fix it once at the source ("add a
+redaction step before embedding") instead of finding by finding.
+
+Examples are built **only from the masked value** plus fixed placeholders, never from the raw value
+or the surrounding chunk text (which may hold PII the detectors missed). A test checks that
+"before → after" together never reveals more characters than the display mask alone.
+
+Output: a `Fix` column in the findings table, a grouped "How to fix" section at the end, and a
+`suggestions` section in the Markdown and JSON reports. From
+`spillcheck scan-db chroma --path tests/fixtures/chroma_db` at 100 columns:
+
+```
+                         How to fix (suggestions only; nothing was changed)
+┏━━━━━━━━━━━━━━┳━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃ Action       ┃ Count ┃ Types                     ┃ Why                                           ┃
+┡━━━━━━━━━━━━━━╇━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
+│ mask         │    47 │ PHONE_IN, EMAIL           │ Keep only what the mask shows; the text stays │
+│              │       │                           │ useful for retrieval.                         │
+│ remove       │    46 │ PAN, AADHAAR, CREDIT_CARD │ IDs and card numbers never need to be in a    │
+│              │       │                           │ vector DB or prompt.                          │
+│ pseudonymise │    31 │ PERSON                    │ Stable placeholders (PERSON_1) keep answers   │
+│              │       │                           │ readable and link mentions.                   │
+│ keep or mask │    17 │ IFSC                      │ Low risk: a bank branch code, not a person.   │
+│ generalise   │     6 │ ADDRESS                   │ Keep city/state only; drop street and PIN     │
+│              │       │                           │ code.                                         │
+└──────────────┴───────┴───────────────────────────┴───────────────────────────────────────────────┘
+Ingestion: support_docs: 30% of chunks (60/200) contain PII. Add a redaction step before embedding.
+```
+
+`scan-logs` adds the template slots to change in code:
+
+```
+Template fixes: drop each slot from the system prompt; look data up server-side by customer ID.
+  - Customer profile: name={PERSON}  (25 records)
+  - email={EMAIL}  (15 records)
+  - phone={PHONE_IN}  (14 records)
+  - aadhaar={AADHAAR}  (9 records)
+```
 
 ## Reports
 
@@ -171,8 +227,10 @@ context (email domain, IFSC bank code). Enough to recognise *which* record, not 
 - **metadata:** command, target, start time, duration, every flag
 - **summary:** chunks/records scanned and with PII, findings per risk level
 - **risk by type:** High / Medium / Low counts per PII type
-- **findings:** location, type, masked value, confidence, detector, risk (logs also: origin, template snippet)
+- **findings:** location, type, masked value, confidence, detector, risk, suggested fix (logs also:
+  origin, template snippet)
 - **template leaks** (logs only)
+- **suggestions:** actions with counts, template fixes, ingestion advice (left out with `--no-suggestions`)
 
 Reports are built from one dict in which every value is already masked, so no output format can
 leak a raw value. The JSON is stable and `jq`-friendly for CI.
@@ -248,6 +306,7 @@ rules:
     regex: '\bEMP-\d{6}\b'
     severity: medium            # low | medium | high: used for risk scoring
     keywords: [employee, emp id]  # nearby words raise confidence
+    fix: mask                     # remove | mask | pseudonymise | generalise | keep (default: mask)
 ```
 
 ## Honest limitations
@@ -264,8 +323,8 @@ rules:
 | # | Milestone | Status |
 |---|---|---|
 | 1-5 | Fixtures, detectors, Chroma `scan-db`, `scan-logs`, scoring + reports | Done |
-| 6 | Fix suggestions: a rule-based recommendation for every finding | Next |
-| 7 | `fix` command: backup, diff preview, confirm, redact, re-embed with the same model, audit log | Planned |
+| 6 | Fix suggestions: a rule-based recommendation for every finding | Done |
+| 7 | `fix` command: backup, diff preview, confirm, redact, re-embed with the same model, audit log | Next |
 | 8 | FAISS + pgvector connectors | Planned |
 | 9 | Real demo: small RAG app over public data seeded with fake PII; scan → fix → rescan | Planned |
 
