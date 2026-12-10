@@ -41,8 +41,8 @@ How we detect it (two rules)
    User messages are deliberately left out of rule 2: people naturally reuse
    phrases ("call me on ..."), which would look like a template.
 
-This module has no Rich/Typer code, so the CLI, reports (Milestone 5) and
-tests can all reuse it.
+This module has no Rich/Typer code, so the CLI, reports and tests can all
+reuse it.
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 
-from spillcheck.detectors.engine import Finding, detect
+from spillcheck.detectors.engine import CustomRule, Finding, detect
 from spillcheck.logs.record import LogRecord
 from spillcheck.report.masking import mask
 
@@ -121,6 +121,7 @@ def scan_records(
     use_ner: bool = True,
     min_records: int = DEFAULT_MIN_RECORDS,
     on_record: Callable[[], None] | None = None,
+    rules: list[CustomRule] | None = None,
 ) -> LogScanResult:
     """Scan every message of every record and classify each finding's origin."""
     result = LogScanResult()
@@ -133,7 +134,7 @@ def scan_records(
         result.records_scanned += 1
         for index, message in enumerate(record.messages):
             prev_end = 0
-            for finding in detect(message.content, use_ner=use_ner):
+            for finding in detect(message.content, rules=rules, use_ner=use_ner):
                 origin = ORIGIN_BY_ROLE.get(message.role, "other")
                 result.findings.append(LogFinding(record.id, index, message.role, origin, None, finding))
                 records_with_pii.add(record.id)

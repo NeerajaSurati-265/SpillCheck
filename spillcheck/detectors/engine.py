@@ -100,11 +100,14 @@ def load_rules(path: str | Path = "pii_rules.yaml") -> list[CustomRule]:
             pattern = re.compile(entry["regex"])
         except re.error as exc:
             raise ValueError(f"Invalid regex in custom rule '{name}': {exc}") from exc
+        severity = str(entry.get("severity", "medium")).lower()
+        if severity not in ("low", "medium", "high"):
+            raise ValueError(f"Custom rule '{name}': severity must be low, medium or high, got '{severity}'")
         rules.append(
             CustomRule(
                 name=name,
                 regex=pattern,
-                severity=entry.get("severity", "medium"),
+                severity=severity,
                 keywords=[k.lower() for k in entry.get("keywords", [])],
             )
         )
