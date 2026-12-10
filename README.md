@@ -3,7 +3,7 @@
 Audit what is stored in **vector databases** and sent in **LLM prompts** for personal data
 (Aadhaar, PAN, Indian phone, IFSC, email, cards, names, addresses). Runs fully locally.
 
-> Status: Milestone 1 (fixtures). Scanning commands arrive in later milestones.
+> Status: Milestone 4 (`scan-db chroma`, `scan-logs`). Scoring, reports and `fix` arrive in later milestones.
 
 ## Setup
 
@@ -16,6 +16,19 @@ pip install -e ".[dev]"
 python -m spacy download en_core_web_sm
 spillcheck --version
 ```
+
+## Usage
+
+```bash
+spillcheck scan-db chroma --path ./chroma_db
+spillcheck scan-logs ./logs/prompts.jsonl                          # format inferred from the file
+spillcheck scan-logs ./langsmith_export.json --format langsmith    # jsonl | openai | langsmith
+```
+
+`scan-logs` splits PII by origin: **user** (typed by the end user), **template** (injected by the
+app's own system prompt: an engineering bug), and **model output** (echoed back by the model). The
+"Template leaks" table names each template snippet (e.g. `phone={PHONE_IN}`) and how many records it
+affected. Every value is masked.
 
 ## Test fixtures
 

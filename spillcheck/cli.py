@@ -1,7 +1,7 @@
 """Command-line entry point for SpillCheck.
 
-Commands so far: ``--version`` and ``scan-db chroma``. scan-logs and fix
-come in later milestones.
+Commands so far: ``--version``, ``scan-db chroma`` and ``scan-logs``. fix
+comes in a later milestone.
 """
 
 from pathlib import Path
@@ -15,6 +15,8 @@ from rich.table import Table
 from spillcheck import __version__
 from spillcheck.connectors.base import ConnectorError
 from spillcheck.connectors.chroma import ChromaConnector
+from spillcheck.logs import READERS, LogFormatError, read_logs
+from spillcheck.logs.scan import DEFAULT_MIN_RECORDS, LogScanResult, scan_records
 from spillcheck.report.masking import mask
 from spillcheck.scan import ScanResult, scan_connector
 
@@ -123,6 +125,98 @@ def _print_findings(result: ScanResult) -> None:
 
     if len(result.findings) > TOP_FINDINGS:
         console.print(f"Showing {TOP_FINDINGS} of {len(result.findings)} findings.")
+
+
+@app.command("scan-logs")
+def scan_logs(
+    path: Annotated[Path, typer.Argument(help="Prompt log file (.jsonl or .json).")],
+    fmt: Annotated[
+        Optional[str],
+        typer.Option("--format", help=f"Log format: {'|'.join(READERS)} (default: infer from the file)."),
+    ] = None,
+    no_ner: Annotated[
+        bool, typer.Option("--no-ner", help="Skip name/address detection (NER). Much faster; regex + checksums only.")
+    ] = False,
+    min_records: Annotated[
+        int,
+        typer.Option("--min-records", min=2, help="Records a snippet must appear in to count as a template slot."),
+    ] = DEFAULT_MIN_RECORDS,
+) -> None:
+    """Scan LLM prompt logs; split PII typed by users from PII injected by the app's template."""
+    try:
+        records = list(read_logs(path, fmt))  # read all first: the cross-record rule needs every record
+    except LogFormatError as exc:
+        console.print(f"[bold red]Error:[/] {exc}")
+        raise typer.Exit(2)
+
+    with Progress(
+        TextColumn("Scanning records"),
+        BarColumn(),
+        MofNCompleteColumn(),
+        TimeElapsedColumn(),
+        console=console,
+        transient=True,
+    ) as progress:
+        task = progress.add_task("scan", total=len(records))
+        result = scan_records(
+            records, use_ner=not no_ner, min_records=min_records, on_record=lambda: progress.advance(task)
+        )
+
+    _print_log_summary(result)
+    _print_template_leaks(result)
+
+
+# Columns of the "PII by origin" table: (header, origins counted in it).
+ORIGIN_COLUMNS = [
+    ("User", ("user",)),
+    ("Template", ("template",)),
+    ("Model output", ("model_output",)),
+    ("Other", ("other",)),
+]
+
+
+def _print_log_summary(result: LogScanResult) -> None:
+    """Record totals, then one row per PII type split by origin."""
+    summary = Table(title="Prompt log summary")
+    summary.add_column("Metric")
+    summary.add_column("Count", justify="right")
+    summary.add_row("records scanned", str(result.records_scanned))
+    summary.add_row("records with PII", str(result.records_with_pii))
+    console.print(summary)
+
+    if not result.findings:
+        console.print("[green]No personal data found.[/]")
+        return
+
+    table = Table(title="PII by origin")
+    table.add_column("Type")
+    for header, _ in ORIGIN_COLUMNS:
+        table.add_column(header, justify="right")
+    table.add_column("Total", justify="right", style="bold")
+
+    pii_types = sorted({pii_type for _, pii_type in result.by_origin})
+    for pii_type in pii_types:
+        cells = [sum(result.by_origin[(o, pii_type)] for o in origins) for _, origins in ORIGIN_COLUMNS]
+        table.add_row(pii_type, *(str(c) for c in cells), str(sum(cells)))
+    console.print(table)
+
+
+def _print_template_leaks(result: LogScanResult) -> None:
+    """Each template snippet that injects PII, and how many records it affected. Values are masked."""
+    if not result.template_leaks:
+        return
+    table = Table(title="Template leaks (the app's own prompt template injects PII)")
+    table.add_column("Snippet", no_wrap=True)
+    table.add_column("PII type")
+    table.add_column("Records affected", justify="right")
+    table.add_column("Example (masked)")
+    for leak in result.template_leaks:
+        table.add_row(leak.snippet, leak.pii_type, str(len(leak.records)), leak.example_masked)
+    console.print(table)
+
+    unlinked = sum(1 for lf in result.findings if lf.origin == "template" and lf.snippet is None)
+    if unlinked:
+        console.print(f"{unlinked} more system-prompt finding(s) are template PII without a repeated snippet.")
 
 
 if __name__ == "__main__":
